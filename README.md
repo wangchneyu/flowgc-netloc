@@ -4,11 +4,11 @@
 
 FlowGC-NetLoc is a pluggable, end-to-end differentiable PyTorch localization module for ensemble Kalman filtering (EnKF). By constructing a multi-scale Gram matrix modulated by compactly supported Gaspari–Cohn kernels (using 3D Euclidean chordal distance on $\mathbb{S}^2$), it guarantees by construction:
 
-- **Exact Positive Semidefiniteness (PSD)** on $\mathbb{S}^2 \times \mathbb{R}_+$ and $\mathbb{R}^d$ ($d \le 3$), ensuring unconditional Cholesky factorization of $\mathbf{S} = \mathbf{\Lambda}_{oo} \circ \hat{\mathbf{P}}_{yy} + \mathbf{R} \succ 0$.
-- **Exact Unit Diagonal** ($\Lambda_{a,a} = 1$).
+- **Exact Positive Semidefiniteness (PSD)** in real arithmetic on $\mathbb{S}^2 \times \mathbb{R}_+$ (chordal distance), $\mathbb{R}^d$ ($d \le 3$, Euclidean), and $\mathbb{T}^2 = \mathbb{S}^1 \times \mathbb{S}^1$ (separable $\mathbb{S}^1$ chordal product `torus_chordal_kernel`), supporting Cholesky factorization of $\mathbf{S} = \mathbf{\Lambda}_{oo} \circ \hat{\mathbf{P}}_{yy} + \mathbf{R} \succ 0$ (0% empirical FP32 failures across all tested regimes).
+- **Exact Unit Diagonal** ($\Lambda_{a,a} = 1$ in real arithmetic via `F.normalize`, dividing by $\max(\|\tilde{\mathbf{u}}_a\|_2, \epsilon)$ whenever $\|\tilde{\mathbf{u}}_a\|_2 \ge \epsilon$).
 - **Exact Compact Support Cutoff** ($\Lambda_{a,b} = 0$ for $d > 2L_{\max}$).
 - **Translation / Zonal Rotation Equivariance** (no global pooling, no self-attention, no longitude coordinates).
-- **Matrix-Free Implicit PSD-Cholesky Solver** (Algorithm 1), avoiding materialization of $D \times M$ matrices.
+- **Matrix-Free Implicit PSD-Cholesky Solver** (Algorithm 1), avoiding $D \times M$ allocation while retaining $O(M^2)$ storage and $O(M^3)$ factorization for the observation innovation matrix $\mathbf{S}$.
 
 ## Installation
 
@@ -73,9 +73,19 @@ flowgc-netloc/
 │   ├── models/          # 2D, 3D, 13L, nonlinear & baseline architectures
 │   └── runners/         # Training, evaluation & ablation runners
 ├── scripts/             # Clean CLI entrypoints
+│   └── controls/        # Revision control & robustness benchmarks
 ├── examples/            # Runnable quickstart scripts
 └── tests/               # Standalone unit & invariant test suite
 ```
+
+## Revision Control Benchmarks
+
+Portable scripts reproducing the four targeted control studies from our revised manuscript live in [`scripts/controls/`](scripts/controls/) (all accept `--root` and `--out` CLI flags pointing to your local workspace):
+
+- `run_gc_rtps_control.py`: Matched `6x6` validation-tuned `GC-1999 CT + RTPS (K=8)` vs. `FlowGC v2 + RTPS (K=8)` and expanded 10-trajectory / 50-start 2D Moist-QG cycling (`-12.47%` bivariate NRMSE, `-17.59%` 4ΔT error, `0` divergences).
+- `run_ngcm_3l_control.py`: Controlled within-`NeuralGCM-ENS` 3-level (`500/700/850 hPa`) vs. 13-level (`50–1000 hPa`) depth comparison isolating 3D non-separability (`3.84x` global, `3.46x` BL, `4.13x` jet, `10.52x` stratosphere amplification).
+- `run_2d_torus_psd.py`: 2D Moist-QG with unconditionally PSD $\mathbb{S}^1 \times \mathbb{S}^1$ chordal product kernels (strictly positive exact 2D FFT eigenvalues at all 4 scales incl. $L_4=22$; `0.13138` at $K=8$, beating re-tuned `GC-Chordal K=8` by `-13.41%`).
+- `run_blocked_stats.py`: Pure-CPU circular moving-block bootstrap 95% CIs (`b=5` / `b=3`), lag-1 difference ACF, and paired Cohen's $d_z$ across $5.625^\circ$, $1.5^\circ$, and 13-level `NeuralGCM-ENS`.
 
 ## Tests
 

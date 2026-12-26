@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from flowgc.geometry import Globe, N
-from flowgc.kernels import gaspari_cohn
+from flowgc.kernels import gaspari_cohn, torus_chordal_1d, torus_chordal_kernel
 from flowgc.models.flowgc_13l import FlowGCNetLoc3D13L, FULL as FULL_13L, LV as LV_13L
 from flowgc.models.flowgc_2d import FlowGCNetLoc, localization_tables, pair_localization
 from flowgc.models.flowgc_3d import FlowGCNetLoc3Dv2, FLOW
@@ -111,6 +111,69 @@ class TestTheorem31(unittest.TestCase):
             o1 = m3.net(x3)
             o2 = m3.net(x3.roll(13, dims=-1))
         self.assertLess((o1.roll(13, dims=-1) - o2).abs().max().item(), 1e-5)
+
+    def test_torus_chordal_unconditional_psd(self) -> None:
+        grid = 64
+        yy, xx = torch.meshgrid(
+            torch.arange(grid, device=self.dev, dtype=torch.float64),
+            torch.arange(grid, device=self.dev, dtype=torch.float64),
+            indexing="ij",
+        )
+        dy_ch = (grid / torch.pi) * torch.sin(torch.pi * yy / grid).abs()
+        dx_ch = (grid / torch.pi) * torch.sin(torch.pi * xx / grid).abs()
+
+        def gc_fp64(d: torch.Tensor, r: float) -> torch.Tensor:
+            x = d / r
+            a, b = x.clamp_max(1.0), x.clamp(1.0, 2.0)
+            near = 1 + a * a * (-5 / 3 + a * (5 / 8 + a * (0.5 - 0.25 * a)))
+            far = 4 + b * (-5 + b * (5 / 3 + b * (5 / 8 + b * (-0.5 + b / 12)))) - 2 / (3 * b)
+            return torch.where(x <= 1.0, near, torch.where(x < 2.0, far, 0.0))
+
+        for radius in (4.0, 8.0, 14.0, 22.0):
+            # Exact FP64 FFT spectrum (gaspari_cohn returns FP32 by API contract)
+            kc = gc_fp64(dy_ch, radius) * gc_fp64(dx_ch, radius)
+            min_eig = torch.fft.fft2(kc).real.min().item()
+            self.assertGreater(min_eig, 0.0, f"Non-positive FP64 FFT eigenvalue at L={radius}: {min_eig}")
+            # Verify FP32 gaspari_cohn matches exact FP64 within single-precision tolerance
+            kc_f32 = (gaspari_cohn(dy_ch, radius) * gaspari_cohn(dx_ch, radius)).double()
+            self.assertLess((kc - kc_f32).abs().max().item(), 1e-6)
+
+        g = torch.Generator(device=self.dev).manual_seed(917)
+        nodes = torch.randint(0, 2 * grid * grid, (128,), generator=g, device=self.dev)
+        sp = nodes % (grid * grid)
+        u = F.normalize(torch.randn(128, 32, generator=g, device=self.dev), dim=1).view(128, 4, 8)
+        lam = torch.zeros((128, 128), device=self.dev, dtype=torch.float32)
+        for s, radius in enumerate((4.0, 8.0, 14.0, 22.0)):
+            k = torus_chordal_kernel(grid, radius, device=self.dev)
+            lam = lam + (u[:, s] @ u[:, s].T) * k[sp[:, None], sp[None, :]]
+        ay = torch.randn(8, 128, generator=g, device=self.dev)
+        ay = ay - ay.mean(0, keepdim=True)
+        stats = audit(lam, ay)
+        self.assertGreaterEqual(stats["lambda_min"], -1e-6)
+        self.assertGreaterEqual(stats["schur_min"], -1e-6)
+        self.assertLess(stats["diag_error"], 1e-6)
+        self.assertEqual(torus_chordal_1d(grid, self.dev).shape, (grid, grid))
+
+    def test_proposition32_nonseparability_cross_ratio(self) -> None:
+        # 2-level, 3-site cross-ratio witness from Proposition 3.2 (r_s = 2 suffices).
+        # Sites i, j_W, j_E all within support; levels l1 != l2 within vertical support.
+        u_base = torch.tensor([1.0, 0.0], dtype=torch.float64)
+        u_orth = torch.tensor([0.0, 1.0], dtype=torch.float64)
+        rho_h_w = float(gaspari_cohn(torch.tensor(300.0), 900.0))
+        rho_h_e = float(gaspari_cohn(torch.tensor(300.0), 900.0))
+        rho_v_11 = float(gaspari_cohn(torch.tensor(0.0), 0.5))
+        rho_v_12 = float(gaspari_cohn(torch.tensor(0.2), 0.5))
+
+        lam_l1_w = float(u_base @ u_base) * rho_h_w * rho_v_11
+        lam_l1_e = float(u_base @ u_base) * rho_h_e * rho_v_11
+        lam_l2_w = float(u_base @ u_base) * rho_h_w * rho_v_12
+        lam_l2_e = float(u_base @ u_orth) * rho_h_e * rho_v_12
+
+        lhs = lam_l1_w * lam_l2_e
+        rhs = lam_l1_e * lam_l2_w
+        self.assertEqual(lhs, 0.0)
+        self.assertGreater(rhs, 0.0)
+        self.assertNotAlmostEqual(lhs, rhs, places=6)
 
 
 if __name__ == "__main__":
