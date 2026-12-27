@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flowgc-netloc"
-version = "0.2.0"
+version = "0.3.0"
 description = "Pluggable flow-dependent multi-scale Schur-Gram neural localization for ensemble data assimilation"
 readme = "README.md"
 license = { file = "LICENSE" }

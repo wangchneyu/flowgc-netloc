@@ -24,14 +24,25 @@ def periodic_distances(a: torch.Tensor, b: torch.Tensor, n: int = GRID) -> torch
     return torch.sqrt(torch.minimum(dy, n - dy).square() + torch.minimum(dx, n - dx).square())
 
 
-from flowgc.kernels import gaspari_cohn
+from flowgc.kernels import gaspari_cohn, torus_chordal_1d
 
-def localization_tables(device):
-    key=str(device)
+def localization_tables(device, kernel: str = "chordal"):
+    if kernel not in ("chordal", "wrapped"):
+        raise ValueError(f"Unknown 2D kernel {kernel!r}; expected 'chordal' or 'wrapped'")
+    key = (str(device), kernel)
     if key not in _LOCALIZATION_TABLE_CACHE:
-        xy=_coords(torch.arange(GRID*GRID,device=device))
-        d=periodic_distances(xy[:1],xy).reshape(GRID,GRID)
-        _LOCALIZATION_TABLE_CACHE[key]=(d,torch.stack([gaspari_cohn(d,r) for r in SCALES]))
+        xy = _coords(torch.arange(GRID * GRID, device=device))
+        d = periodic_distances(xy[:1], xy).reshape(GRID, GRID)
+        if kernel == "chordal":
+            d1 = torus_chordal_1d(GRID, device=device)[0]
+            k_list = []
+            for r in SCALES:
+                k1 = gaspari_cohn(d1, r)
+                k_list.append(k1[:, None] * k1[None, :])
+            kernels = torch.stack(k_list)
+        else:
+            kernels = torch.stack([gaspari_cohn(d, r) for r in SCALES])
+        _LOCALIZATION_TABLE_CACHE[key] = (d, kernels)
     return _LOCALIZATION_TABLE_CACHE[key]
 
 def lookup(template,a,b):

@@ -154,6 +154,37 @@ class TestTheorem31(unittest.TestCase):
         self.assertLess(stats["diag_error"], 1e-6)
         self.assertEqual(torus_chordal_1d(grid, self.dev).shape, (grid, grid))
 
+    def test_2d_default_localization_tables_chordal_psd(self) -> None:
+        _, k_default = localization_tables(self.dev)
+        _, k_wrapped = localization_tables(self.dev, kernel="wrapped")
+        self.assertEqual(k_default.shape, (4, 64, 64))
+        d1 = torus_chordal_1d(64, device=self.dev)[0]
+
+        def gc_fp64(d: torch.Tensor, r: float) -> torch.Tensor:
+            x = d / r
+            a, b = x.clamp_max(1.0), x.clamp(1.0, 2.0)
+            near = 1 + a * a * (-5 / 3 + a * (5 / 8 + a * (0.5 - 0.25 * a)))
+            far = 4 + b * (-5 + b * (5 / 3 + b * (5 / 8 + b * (-0.5 + b / 12)))) - 2 / (3 * b)
+            return torch.where(x <= 1.0, near, torch.where(x < 2.0, far, 0.0))
+
+        for s, radius in enumerate((4.0, 8.0, 14.0, 22.0)):
+            k1_64 = gc_fp64(d1, radius)
+            kc_64 = k1_64[:, None] * k1_64[None, :]
+            self.assertGreater(torch.fft.fft2(kc_64).real.min().item(), 0.0)
+            self.assertLess((k_default[s].double() - kc_64).abs().max().item(), 1e-6)
+            # FP32 quantization roundoff across 4,096 FFT entries stays tiny (~2e-6),
+            # unlike wrapped Euclidean which turns strongly indefinite (-1.37 at L=22).
+            self.assertGreater(torch.fft.fft2(k_default[s].double()).real.min().item(), -5e-6)
+        # Wrapped Euclidean turns strongly indefinite at L=22 while chordal stays PSD.
+        wrapped_l22 = torch.fft.fft2(k_wrapped[3].double()).real.min().item()
+        self.assertLess(wrapped_l22, -1.0)
+        # Verify Toeplitz template matches explicit torus_chordal_kernel on a sampled block.
+        k_explicit = torus_chordal_kernel(64, 8.0, device=self.dev)
+        idx = torch.tensor([0, 7, 63, 64, 127, 2000, 4095], device=self.dev)
+        ya, xa = idx // 64, idx % 64
+        tpl = k_default[1][(ya[:, None] - ya[None, :]) % 64, (xa[:, None] - xa[None, :]) % 64]
+        self.assertLess((tpl - k_explicit[idx[:, None], idx[None, :]]).abs().max().item(), 1e-6)
+
     def test_proposition32_nonseparability_cross_ratio(self) -> None:
         # 2-level, 3-site cross-ratio witness from Proposition 3.2 (r_s = 2 suffices).
         # Sites i, j_W, j_E all within support; levels l1 != l2 within vertical support.

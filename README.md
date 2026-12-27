@@ -1,14 +1,27 @@
 # FlowGC-NetLoc
 
-**Flow-Dependent Multi-Scale Schur–Gram Neural Localization for Ensemble Data Assimilation (PyTorch)**
+**Flow-Dependent Multi-Scale Schur–Gram Neural Localization for Small-Ensemble Data Assimilation (PyTorch)**
 
-FlowGC-NetLoc is a pluggable, end-to-end differentiable PyTorch localization module for ensemble Kalman filtering (EnKF). By constructing a multi-scale Gram matrix modulated by compactly supported Gaspari–Cohn kernels (using 3D Euclidean chordal distance on $\mathbb{S}^2$), it guarantees by construction:
+FlowGC-NetLoc is a lightweight, equivariant, end-to-end differentiable localization operator for the exact Ensemble Kalman Filter (EnKF). Parameterized as a multi-scale Schur–Gram product of $\ell_2$-normalized dynamical embeddings with compact Gaspari–Cohn (GC-1999) bases under chordal distance on $\mathbb{S}^2$ (and separable $\mathbb{S}^1 \times \mathbb{S}^1$ chordal product on $\mathbb{T}^2$), it guarantees by construction (Theorem 3.1):
 
-- **Exact Positive Semidefiniteness (PSD)** in real arithmetic on $\mathbb{S}^2 \times \mathbb{R}_+$ (chordal distance), $\mathbb{R}^d$ ($d \le 3$, Euclidean), and $\mathbb{T}^2 = \mathbb{S}^1 \times \mathbb{S}^1$ (separable $\mathbb{S}^1$ chordal product `torus_chordal_kernel`), supporting Cholesky factorization of $\mathbf{S} = \mathbf{\Lambda}_{oo} \circ \hat{\mathbf{P}}_{yy} + \mathbf{R} \succ 0$ (0% empirical FP32 failures across all tested regimes).
+- **Exact Positive Semidefiniteness (PSD)** in real arithmetic on $\mathbb{S}^2 \times \mathbb{R}_+$ (3D Euclidean chordal distance), $\mathbb{R}^d$ ($d \le 3$, Euclidean), and $\mathbb{T}^2 = \mathbb{S}^1 \times \mathbb{S}^1$ (separable $\mathbb{S}^1$ chordal product `torus_chordal_kernel`, now the default 2D kernel in `flowgc.models.flowgc_2d.localization_tables`), yielding `0.0%` empirical FP32 PSD and Cholesky failures across all tested regimes.
 - **Exact Unit Diagonal** ($\Lambda_{a,a} = 1$ in real arithmetic via `F.normalize`, dividing by $\max(\|\tilde{\mathbf{u}}_a\|_2, \epsilon)$ whenever $\|\tilde{\mathbf{u}}_a\|_2 \ge \epsilon$).
 - **Exact Compact Support Cutoff** ($\Lambda_{a,b} = 0$ for $d > 2L_{\max}$).
 - **Translation / Zonal Rotation Equivariance** (no global pooling, no self-attention, no longitude coordinates).
 - **Matrix-Free Implicit PSD-Cholesky Solver** (Algorithm 1), avoiding $D \times M$ allocation while retaining $O(M^2)$ storage and $O(M^3)$ factorization for the observation innovation matrix $\mathbf{S}$.
+
+## Headline Results
+
+All numbers match the finalized 26-page manuscript (TF32 disabled, causal splits, zero PSD / Cholesky failures for FlowGC-NetLoc across every evaluation):
+
+| Benchmark | Key Result vs. Cross-Tuned GC-1999 | PSD / Cholesky Fail | Compute / Memory |
+| :--- | :--- | ---: | :--- |
+| **2D Moist-QG** ($\mathbb{S}^1{\times}\mathbb{S}^1$ chordal, $D{=}8{,}192$) | `0.13138` vs. `0.15172` (**-13.41%** at $K{=}8$); $K{=}12$ (`0.12625`) beats GC $K{=}64$ (`0.12642`) | **0.0%** (ML: 70% / 40%) | **10.78×** cross-$K$ cycle speedup (`70.39` vs. `759.16 ms`) |
+| **2D 30-Cycle Online DA** (RTPS $11{\times}6$ / $8{\times}4$) | `-11.58%` biv. (`SSR 0.83`), `-18.0%` $4\Delta T$ (5 traj.); 10 traj.: `-7.32%` RTPS, `-5.77%` no-RTPS ($p{=}0.037$), `-6.67%` $\psi$-only $q$ ($p{=}0.0039$) | **0.0%** div. / `0.0000%` neg. $q$ | Zero-shot 1%–10% OOD beats GC at every density |
+| **5.625° IFS-ENS 72h** ($D{=}30{,}720$, 182 days) | `0.8614` vs. `0.8879` (**+30.66%–37.71%** rel. DA gain; 182/182 days); $K{=}25$ beats GC $K{=}50$ (Proto A) | **0.0%** (ML: 100%) | `16.98 ms` end-to-end (`15.15 ms` pre-cached) |
+| **1.5° IFS-ENS 72h** ($D{=}435{,}600$, 91 days) | `0.9092` vs. `0.9318` (**+45.06%–54.52%** rel. DA gain; 91/91 days); East Asia `+5.65%`; $K{=}25$ beats GC $K{=}50$ (Proto A & B East Asia) | **0.0%** (ML: 100%) | `48.59 ms`, `1.29 GiB` peak VRAM |
+| **Equal-Capacity `w/o MultiScale`** ($S{=}1, r_s{=}32$) | `Full` ($S{=}4$) beats equal-capacity GC-optimal single scale by **+5.87%** (2D), **+2.484%** (`5.625°`, 179/182), **+1.989%** (`1.5°`, 90/91) | **0.0%** | Matched params (`154K / 329K / 332K`) & epochs (`45 / 50 / 40`) |
+| **13-Level `NeuralGCM-ENS`** ($D{=}133{,}120$, 89 days) | `+51.97%–94.61%` rel. DA gain (89/89 days); 3D non-separability amplifies **3.84×** globally (**10.52×** stratosphere) vs. controlled 3L subset | **0.0%** (ML: 100%) | `23.1–25.5 ms`, `2.02 GiB` peak VRAM |
 
 ## Installation
 
@@ -48,7 +61,7 @@ python examples/quickstart_2d_qg.py
 
 | Preset | Domain / Resolution | State Size $D$ | Levels |
 | :--- | :--- | ---: | ---: |
-| `"2d"` | Periodic Moist-QG ($64 \times 64$) | 8,192 | 1 |
+| `"2d"` | Periodic Moist-QG ($\mathbb{S}^1{\times}\mathbb{S}^1$ chordal, $64 \times 64$) | 8,192 | 1 |
 | `"3d_5p625"` | Global sphere ($32 \times 64$) | 30,720 | 3 (500–850 hPa) |
 | `"3d_13l"` | Global sphere ($32 \times 64$) | 133,120 | 13 (50–1000 hPa) |
 | `"3d_1p5"` | Global sphere ($121 \times 240$) | 435,600 | 3 (500–850 hPa) |
@@ -59,7 +72,7 @@ python examples/quickstart_2d_qg.py
 flowgc-netloc/
 ├── flowgc/              # Core installable PyTorch package
 │   ├── api.py           # Pluggable FlowGCLocalizer nn.Module
-│   ├── kernels.py       # FP64 Horner Gaspari–Cohn & chordal geometry
+│   ├── kernels.py       # FP64 Horner Gaspari–Cohn & S^2 / S^1xS^1 chordal geometry
 │   ├── geometry.py      # Globe & lazy Cartesian ObservationNetwork
 │   ├── features.py      # Equivariant physical & baroclinic features
 │   ├── solvers.py       # Implicit PSD-Cholesky & tiled Algorithm 1
@@ -70,22 +83,30 @@ flowgc-netloc/
 │   ├── runtime.py       # FP32/TF32=0 guard & deterministic seeding
 │   ├── io_utils.py      # Atomic JSON/Torch IO & SHA-256 helpers
 │   ├── obs/             # Nonlinear & radiance observation operators
-│   ├── models/          # 2D, 3D, 13L, nonlinear & baseline architectures
+│   ├── models/          # 2D (default chordal), 3D, 13L, nonlinear & baseline models
 │   └── runners/         # Training, evaluation & ablation runners
 ├── scripts/             # Clean CLI entrypoints
-│   └── controls/        # Revision control & robustness benchmarks
+│   ├── controls/        # Revision control & robustness benchmarks
+│   └── ablations/       # Equal-capacity full-epoch single-scale (S=1, r_s=32) ablations
 ├── examples/            # Runnable quickstart scripts
 └── tests/               # Standalone unit & invariant test suite
 ```
 
-## Revision Control Benchmarks
+## Control & Equal-Capacity Ablation Benchmarks
 
-Portable scripts reproducing the four targeted control studies from our revised manuscript live in [`scripts/controls/`](scripts/controls/) (all accept `--root` and `--out` CLI flags pointing to your local workspace):
+All scripts accept `--root` and `--out` CLI flags (zero hardcoded local paths):
 
-- `run_gc_rtps_control.py`: Matched `6x6` validation-tuned `GC-1999 CT + RTPS (K=8)` vs. `FlowGC v2 + RTPS (K=8)` and expanded 10-trajectory / 50-start 2D Moist-QG cycling (`-12.47%` bivariate NRMSE, `-17.59%` 4ΔT error, `0` divergences).
-- `run_ngcm_3l_control.py`: Controlled within-`NeuralGCM-ENS` 3-level (`500/700/850 hPa`) vs. 13-level (`50–1000 hPa`) depth comparison isolating 3D non-separability (`3.84x` global, `3.46x` BL, `4.13x` jet, `10.52x` stratosphere amplification).
-- `run_2d_torus_psd.py`: 2D Moist-QG with unconditionally PSD $\mathbb{S}^1 \times \mathbb{S}^1$ chordal product kernels (strictly positive exact 2D FFT eigenvalues at all 4 scales incl. $L_4=22$; `0.13138` at $K=8$, beating re-tuned `GC-Chordal K=8` by `-13.41%`).
-- `run_blocked_stats.py`: Pure-CPU circular moving-block bootstrap 95% CIs (`b=5` / `b=3`), lag-1 difference ACF, and paired Cohen's $d_z$ across $5.625^\circ$, $1.5^\circ$, and 13-level `NeuralGCM-ENS`.
+### `scripts/controls/`
+- `run_2d_torus_psd.py`: 2D Moist-QG unconditionally PSD $\mathbb{S}^1 \times \mathbb{S}^1$ chordal product kernel (strictly positive exact 2D FFT eigenvalues at all 4 scales incl. $L_4=22$; `0.13138` vs. `0.15172` GC-Chordal, `-13.41%`).
+- `run_2d_chordal_cycling.py`: Finalized $\mathbb{S}^1 \times \mathbb{S}^1$ chordal 2D cycling protocol with symmetric matched validation-only grids (`11×6` bivariate, `8×4` $\psi$-only), 10-trajectory / 50-start statistics (`-7.32%` RTPS, `-5.77%` no-RTPS, `-6.67%` $\psi$-only $q$), and `1%–10%` zero-shot density OOD.
+- `run_gc_rtps_control.py`: Matched `GC-1999 CT + RTPS` vs. `FlowGC v2 + RTPS` control harness.
+- `run_ngcm_3l_control.py`: Controlled within-`NeuralGCM-ENS` 3-level (`500/700/850 hPa`) vs. 13-level (`50–1000 hPa`) depth comparison isolating 3D non-separability (`3.84×` global, `2.58×` shared 3-level, `3.46×` BL, `4.13×` jet, `10.52×` stratosphere).
+- `run_blocked_stats.py`: Pure-CPU circular moving-block bootstrap 95% CIs (`b=5` / `b=3`), lag-1 difference ACF, and paired Cohen's $d_z$.
+
+### `scripts/ablations/`
+- `run_2d_single_scale_r32.py`: Equal-capacity 2D `w/o MultiScale` (`S=1, r_s=32, L*=8.0`, 154,241 params, 45 ep).
+- `run_3d_5p625_single_scale_r32.py`: Equal-capacity `5.625°` `w/o MultiScale` (`S=1, r_s=32, L_h=1000 km, L_v=0.35`, 328,993 params, 50 ep).
+- `run_3d_1p5_single_scale_r32.py`: Equal-capacity `1.5°` `w/o MultiScale` (`S=1, r_s=32, L_h=1000 km, L_v=0.35`, 332,449 params, 40 ep).
 
 ## Tests
 
@@ -94,6 +115,17 @@ python -m unittest discover -s tests -v
 ```
 
 All tests are self-contained (synthetic tensors, CPU-friendly, no external datasets required).
+
+## Citation
+
+```bibtex
+@misc{wang2026flowgcnetloc,
+  title={FlowGC-NetLoc: Flow-Dependent Multi-Scale Schur--Gram Neural Localization for Small-Ensemble Data Assimilation},
+  author={Wang, Chenyu},
+  year={2026},
+  url={https://github.com/wangchneyu/flowgc-netloc}
+}
+```
 
 ## License
 
