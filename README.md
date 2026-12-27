@@ -26,6 +26,14 @@ All numbers match the finalized 26-page manuscript (TF32 disabled, causal splits
 ## Installation
 
 ```bash
+pip install flowgc-netloc
+```
+
+The PyPI distribution bundles the PyTorch library and trainable presets without pretrained `.pt` checkpoints; pass external checkpoints via `FlowGCLocalizer.from_pretrained(...)`.
+
+For local development from source:
+
+```bash
 pip install -e .
 ```
 
