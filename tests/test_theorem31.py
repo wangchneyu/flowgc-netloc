@@ -1,10 +1,14 @@
 """Standalone tests for TF32=0, Gaspari-Cohn, Theorem 3.1 invariants, and equivariance."""
 from __future__ import annotations
 
+import pathlib
+import tomllib
 import unittest
 
 import torch
 import torch.nn.functional as F
+
+import flowgc
 
 from flowgc.geometry import Globe, N
 from flowgc.kernels import gaspari_cohn, torus_chordal_1d, torus_chordal_kernel
@@ -205,6 +209,15 @@ class TestTheorem31(unittest.TestCase):
         self.assertEqual(lhs, 0.0)
         self.assertGreater(rhs, 0.0)
         self.assertNotAlmostEqual(lhs, rhs, places=6)
+
+    def test_version_sync_and_top_level_exports(self) -> None:
+        pyproject_path = pathlib.Path(__file__).resolve().parents[1] / "pyproject.toml"
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+        self.assertEqual(flowgc.__version__, data["project"]["version"])
+        self.assertTrue(hasattr(flowgc, "torus_chordal_1d"))
+        self.assertTrue(hasattr(flowgc, "torus_chordal_kernel"))
+        self.assertIn("torus_chordal_1d", flowgc.__all__)
+        self.assertIn("torus_chordal_kernel", flowgc.__all__)
 
 
 if __name__ == "__main__":
