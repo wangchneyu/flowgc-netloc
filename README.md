@@ -1,5 +1,9 @@
 # FlowGC-NetLoc
 
+[![PyPI](https://img.shields.io/pypi/v/flowgc-netloc)](https://pypi.org/project/flowgc-netloc/)
+[![Python](https://img.shields.io/badge/python-%3E%3D3.11-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 **Flow-Dependent Multi-Scale Schur–Gram Neural Localization for Small-Ensemble Data Assimilation (PyTorch)**
 
 FlowGC-NetLoc is a lightweight, equivariant, end-to-end differentiable localization operator for the exact Ensemble Kalman Filter (EnKF). Parameterized as a multi-scale Schur–Gram product of $\ell_2$-normalized dynamical embeddings with compact Gaspari–Cohn (GC-1999) bases under chordal distance on $\mathbb{S}^2$ (and separable $\mathbb{S}^1 \times \mathbb{S}^1$ chordal product on $\mathbb{T}^2$), it guarantees by construction (Theorem 3.1):
@@ -12,7 +16,7 @@ FlowGC-NetLoc is a lightweight, equivariant, end-to-end differentiable localizat
 
 ## Headline Results
 
-All numbers match the finalized 26-page manuscript (TF32 disabled, causal splits, zero PSD / Cholesky failures for FlowGC-NetLoc across every evaluation):
+All numbers match the finalized 28-page manuscript (22 tables; TF32 disabled, causal splits, zero PSD / Cholesky failures for FlowGC-NetLoc across every evaluation):
 
 | Benchmark | Key Result vs. Cross-Tuned GC-1999 | PSD / Cholesky Fail | Compute / Memory |
 | :--- | :--- | ---: | :--- |
@@ -22,6 +26,7 @@ All numbers match the finalized 26-page manuscript (TF32 disabled, causal splits
 | **1.5° IFS-ENS 72h** ($D{=}435{,}600$, 91 days) | `0.9092` vs. `0.9318` (**+45.06%–54.52%** rel. DA gain; 91/91 days); East Asia `+5.65%`; $K{=}25$ beats GC $K{=}50$ (Proto A & B East Asia) | **0.0%** (ML: 100%) | `48.59 ms`, `1.29 GiB` peak VRAM |
 | **Equal-Capacity `w/o MultiScale`** ($S{=}1, r_s{=}32$) | `Full` ($S{=}4$) beats equal-capacity GC-optimal single scale by **+5.87%** (2D), **+2.484%** (`5.625°`, 179/182), **+1.989%** (`1.5°`, 90/91) | **0.0%** | Matched params (`154K / 329K / 332K`) & epochs (`45 / 50 / 40`) |
 | **13-Level `NeuralGCM-ENS`** ($D{=}133{,}120$, 89 days) | `+51.97%–94.61%` rel. DA gain (89/89 days); 3D non-separability amplifies **3.84×** globally (**10.52×** stratosphere) vs. controlled 3L subset | **0.0%** (ML: 100%) | `23.1–25.5 ms`, `2.02 GiB` peak VRAM |
+| **3D Balance & Prob. Calibration** (App. J, `5.625°`/`1.5°`, $K{=}8$) | Improves all 5 increment balance metrics vs. GC-3D; val-tuned RTPS restores $\mathrm{SSR}_{\mathrm{adj}}{\approx}0.98\text{--}1.02$, sweeps GC-3D on `fCRPS` (`182/182`, `91/91` days) & beats `FlowDA` ($n{=}16$); `bal_match` cuts `rel_hyd` by **-23.5%** on Pareto frontier | **0.0%** (all balance variants) | Post-hoc FP64 + 10-ep fine-tune (`1.15 GiB`) |
 
 ## Installation
 
@@ -110,6 +115,8 @@ All scripts accept `--root` and `--out` CLI flags (zero hardcoded local paths):
 - `run_gc_rtps_control.py`: Matched `GC-1999 CT + RTPS` vs. `FlowGC v2 + RTPS` control harness.
 - `run_ngcm_3l_control.py`: Controlled within-`NeuralGCM-ENS` 3-level (`500/700/850 hPa`) vs. 13-level (`50–1000 hPa`) depth comparison isolating 3D non-separability (`3.84×` global, `2.58×` shared 3-level, `3.46×` BL, `4.13×` jet, `10.52×` stratosphere).
 - `run_blocked_stats.py`: Pure-CPU circular moving-block bootstrap 95% CIs (`b=5` / `b=3`), lag-1 difference ACF, and paired Cohen's $d_z$.
+- `run_3d_balance_and_prob_diag.py`: Post-hoc FP64 3D extratropical dynamical balance (geostrophic, hydrostatic/hypsometric, thermal-wind, divergence/vorticity) and Protocol B $K{=}8$ probabilistic calibration (`CRPS`, `fCRPS`, `SSR_adj`, raw and val-tuned RTPS) for Tables 20–21.
+- `run_balance_loss_study.py`: Controlled 10-epoch `5.625°` differentiable hydrostatic/geostrophic soft-constraint Pareto study (`ctrl_w0`, `bal_match`, `bal_inc_mild`, `bal_hybrid`) for Table 22.
 
 ### `scripts/ablations/`
 - `run_2d_single_scale_r32.py`: Equal-capacity 2D `w/o MultiScale` (`S=1, r_s=32, L*=8.0`, 154,241 params, 45 ep).
